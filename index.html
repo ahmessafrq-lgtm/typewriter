@@ -31,7 +31,7 @@
   .app{height:100dvh;display:flex;flex-direction:column}
 
   /* ---------- the machine ---------- */
-  .machine{position:relative;flex:1;min-height:240px;overflow:hidden;
+  .machine{position:relative;flex:1;min-height:240px;overflow:hidden;touch-action:none;
     background:radial-gradient(ellipse at 50% 85%,#2e2e2e 0%,#1d1d1d 55%,#151515 100%)}
   .paper-win{position:absolute;left:0;right:0;top:0;bottom:70px;overflow:hidden;z-index:1}
   .paper{position:absolute;left:0;top:0;width:620px;
@@ -51,7 +51,7 @@
     font-family:var(--font);direction:rtl;left:-9999px;top:0}
 
   .shade{position:absolute;inset:0;z-index:2;pointer-events:none;
-    background:radial-gradient(ellipse 250px 210px at 50% calc(100% - 62px),
+    background:radial-gradient(ellipse 300px 260px at 50% calc(100% - 62px),
       rgba(0,0,0,0) 0%,rgba(0,0,0,.08) 30%,rgba(16,16,16,.78) 72%,rgba(16,16,16,.94) 100%);
     animation:flicker 6s infinite}
   .warm{position:absolute;inset:0;z-index:2;pointer-events:none;mix-blend-mode:soft-light;
@@ -137,7 +137,22 @@
   .pop{position:fixed;z-index:20;width:62px;height:76px;border-radius:12px;background:#5a5a5a;color:#fff;
     display:none;align-items:center;justify-content:center;font-size:38px;font-family:var(--font);
     box-shadow:0 6px 16px rgba(0,0,0,.5);pointer-events:none}
-  @media (min-width:900px){ .k{height:56px} }
+  .k{position:relative}
+  .k .en{position:absolute;top:3px;left:6px;font-size:11px;line-height:1;color:#a8a8a8;font-family:system-ui,sans-serif}
+  .k.sh{background:var(--accent);color:#1a1a1a}
+  .kb.lap{padding:10px 8px 12px}
+  .kb.lap .row{max-width:1000px;gap:5px;margin-bottom:5px}
+  .kb.lap .k{height:46px;font-size:21px;border-radius:7px}
+  .kb.lap .k.fn{font-size:13px;color:#cfcfcf}
+  .alts{position:fixed;z-index:21;display:none;gap:4px;padding:6px;border-radius:12px;background:#5a5a5a;
+    box-shadow:0 6px 16px rgba(0,0,0,.5);direction:rtl}
+  .alts.open{display:flex}
+  .alts button{min-width:46px;height:56px;border:0;border-radius:8px;background:#6c6c6c;color:#fff;font-size:28px;
+    font-family:var(--font);cursor:pointer}
+  .alts button:active{background:var(--accent);color:#1a1a1a}
+  .scrollhint{position:absolute;right:14px;top:max(16px,env(safe-area-inset-top));z-index:5;color:#bbb;font-size:13px;
+    background:rgba(40,40,40,.85);padding:6px 12px;border-radius:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .scrollhint.show{opacity:1}
   @media (max-height:600px){ .k{height:40px;font-size:19px} .row{margin-bottom:5px} }
 </style>
 </head>
@@ -163,6 +178,7 @@
       </div>
     </div>
     <div class="toast" id="toast"></div>
+    <div class="scrollhint" id="shint">اكتب أي حرف عشان ترجع لآخر سطر</div>
   </div>
   <div class="kb" id="kb"></div>
 </div>
@@ -174,6 +190,7 @@
   <p class="dnote" id="dnote">الأوراق محفوظة على الجهاز ده.</p>
 </aside>
 <div class="pop" id="pop"></div>
+<div class="alts" id="alts"></div>
 <span class="measure" id="measure"></span>
 
 <script>
@@ -278,9 +295,22 @@
     const i = lines.length - 1;
     const w = measure(lines[i]);
     const x = mw / 2 - (W - MR - w);
-    const y = wh - 32 - (PT + (i + 1) * LH);
+    const y = wh - 32 - (PT + (i + 1) * LH) + scrollY;
     paper.style.transform = `translate(${x}px, ${y}px)`;
   }
+
+  // drag / wheel to slide the paper back and read earlier lines
+  let scrollY = 0;
+  const shint = $('shint');
+  const maxScroll = () => Math.max(0, (lines.length - 1) * LH + 30);
+  function setScroll(v) { scrollY = Math.min(maxScroll(), Math.max(0, v)); shint.classList.toggle('show', scrollY > LH / 2); layout(false) }
+  function resetScroll() { if (scrollY) { scrollY = 0; shint.classList.remove('show') } }
+  machine.addEventListener('wheel', e => { e.preventDefault(); setScroll(scrollY - e.deltaY) }, { passive: false });
+  let dragY = null;
+  machine.addEventListener('pointerdown', e => { if (e.target.closest('.tools')) return; dragY = e.clientY; machine.setPointerCapture(e.pointerId) });
+  machine.addEventListener('pointermove', e => { if (dragY === null) return; setScroll(scrollY + (e.clientY - dragY)); dragY = e.clientY });
+  const endDrag = () => { dragY = null };
+  machine.addEventListener('pointerup', endDrag); machine.addEventListener('pointercancel', endDrag);
 
   function strike() {
     machine.classList.remove('strike'); void machine.offsetWidth; machine.classList.add('strike');
@@ -288,6 +318,7 @@
 
   // ---------- typing ----------
   function typeChar(ch) {
+    resetScroll();
     const i = lines.length - 1;
     const next = lines[i] + ch;
     const w = measure(next);
@@ -305,11 +336,13 @@
     strike(); layout(false); save();
   }
   function newLine(start = '') {
+    resetScroll();
     lines.push(start); addLineEl(start); sizePaper();
     warned = measure(start) > MAXW * 0.86;
     carriage(); layout(true); save();
   }
   function backspace() {
+    resetScroll();
     const i = lines.length - 1;
     if (lines[i].length) {
       lines[i] = [...lines[i]].slice(0, -1).join('');
@@ -383,54 +416,98 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') { closeMenu(); if (isOpen()) closeDrawer(); return }
     if (isOpen()) return;
-    if (e.key === 'Backspace') { e.preventDefault(); backspace(); flash('⌫'); return }
-    if (e.key === 'Enter') { e.preventDefault(); newLine(); flash('↵'); return }
-    if (e.key === ' ') { e.preventDefault(); typeChar(' '); flash(' '); return }
-    if (e.key.length > 2 && e.key !== 'Tab') return;
-    if (e.key === 'Tab') { e.preventDefault(); return }
+    if (e.key === 'Shift') { setShiftHeld(true); flashCode(e.code); return }
+    if (e.key === 'Backspace') { e.preventDefault(); backspace(); flash('⌫', e.code); return }
+    if (e.key === 'Enter') { e.preventDefault(); newLine(); flash('↵', e.code); return }
+    if (e.key === ' ') { e.preventDefault(); typeChar(' '); flash(' ', e.code); return }
+    if (e.key === 'Tab') { e.preventDefault(); flashCode(e.code); return }
+    if (e.key.length > 2) return;
     e.preventDefault();
     let ch = e.key;
     if (prefs.map && MAP[ch] !== undefined) ch = MAP[ch];
-    typeChar(ch); flash(ch);
+    typeChar(ch); flash(ch, e.code);
   });
+  window.addEventListener('keyup', e => { if (e.key === 'Shift') setShiftHeld(false) });
+  window.addEventListener('blur', () => setShiftHeld(false));
 
-  // ---------- on-screen keyboard ----------
-  const LAYERS = {
+  // ---------- on-screen keyboards ----------
+  // Phone: Arabic phone layout with every letter, long-press for hamza forms.
+  // Laptop: the standard Arabic (101) layout of a real keyboard, English letters in the corner.
+  const ALTS = { 'ا': ['أ', 'إ', 'آ', 'ء'], 'ي': ['ئ', 'ى'], 'ى': ['ئ'], 'و': ['ؤ'], 'ه': ['ة'], 'ء': ['أ', 'إ', 'ؤ', 'ئ'], 'ل': ['لا', 'لأ', 'لإ', 'لآ'] };
+  const PHONE = {
     abc: [
       ['ض','ص','ث','ق','ف','غ','ع','ه','خ','ح','ج'],
-      ['ش','س','ي','ب','ل','ا','ت','ن','م','ك','ة'],
-      ['ء','ظ','ط','ذ','د','ز','ر','و','ى',{k:'⌫',fn:'bs',cls:'fn wide'}],
-      [{k:'123',fn:'layer',to:'sym',cls:'fn wide'},{k:'',fn:'space',cls:'space fn'},{k:'↵',fn:'enter',cls:'fn wide'}]
+      ['ش','س','ي','ب','ل','ا','ت','ن','م','ك','ط'],
+      ['ذ','ئ','ء','ؤ','ر','ى','ة','و','ز','ظ','د',{k:'⌫',fn:'bs',cls:'fn wide'}],
+      [{k:'123',fn:'layer',to:'sym',cls:'fn wide'},'أ','،',{k:'مسافة',fn:'space',cls:'space fn'},'.','إ',{k:'↵',fn:'enter',cls:'fn wide'}]
     ],
     sym: [
       ['١','٢','٣','٤','٥','٦','٧','٨','٩','٠'],
-      ['أ','إ','آ','ئ','ؤ','ـ','،','؛','؟','!','.'],
-      [{k:'◌َ',c:'َ'},{k:'◌ُ',c:'ُ'},{k:'◌ِ',c:'ِ'},{k:'◌ّ',c:'ّ'},{k:'◌ْ',c:'ْ'},{k:'◌ً',c:'ً'},{k:'◌ٌ',c:'ٌ'},{k:'◌ٍ',c:'ٍ'},':',{k:'⌫',fn:'bs',cls:'fn wide'}],
-      [{k:'أبج',fn:'layer',to:'abc',cls:'fn wide'},{k:'',fn:'space',cls:'space fn'},{k:'↵',fn:'enter',cls:'fn wide'}]
+      ['1','2','3','4','5','6','7','8','9','0'],
+      ['آ','ـ','؛',':','؟','!','"','(',')','-','/'],
+      [{k:'◌َ',c:'َ'},{k:'◌ُ',c:'ُ'},{k:'◌ِ',c:'ِ'},{k:'◌ّ',c:'ّ'},{k:'◌ْ',c:'ْ'},{k:'◌ً',c:'ً'},{k:'◌ٌ',c:'ٌ'},{k:'◌ٍ',c:'ٍ'},{k:'⌫',fn:'bs',cls:'fn wide'}],
+      [{k:'أبج',fn:'layer',to:'abc',cls:'fn wide'},'،',{k:'مسافة',fn:'space',cls:'space fn'},'.',{k:'↵',fn:'enter',cls:'fn wide'}]
     ]
   };
-  const keyIndex = {};
+  const CODE = { '`':'Backquote','-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash' };
+  const SHIFT_EN = { '`':'~','1':'!','2':'@','3':'#','4':'$','5':'%','6':'^','7':'&','8':'*','9':'(','0':')','-':'_','=':'+','[':'{',']':'}','\\':'|',';':':',"'":'"',',':'<','.':'>','/':'?' };
+  const codeOf = en => /[a-z]/.test(en) ? 'Key' + en.toUpperCase() : /[0-9]/.test(en) ? 'Digit' + en : CODE[en];
+  const enShift = en => /[a-z]/.test(en) ? en.toUpperCase() : SHIFT_EN[en] || en;
+  const outOf = en => prefs.map && MAP[en] !== undefined ? MAP[en] : en;
+  const keyRow = str => [...str].map(en => ({ en, code: codeOf(en) }));
+  const LAPTOP = [
+    [...keyRow('`1234567890-='), {k:'⌫ Backspace',fn:'bs',cls:'fn',w:2,code:'Backspace'}],
+    [{k:'Tab',fn:'none',cls:'fn',w:1.5,code:'Tab'}, ...keyRow('qwertyuiop[]\\')],
+    [{k:'Caps',fn:'none',cls:'fn',w:1.8,code:'CapsLock'}, ...keyRow("asdfghjkl;'"), {k:'Enter ↵',fn:'enter',cls:'fn',w:2.2,code:'Enter'}],
+    [{k:'Shift',fn:'shift',cls:'fn',w:2.3,code:'ShiftLeft'}, ...keyRow('zxcvbnm,./'), {k:'Shift',fn:'shift',cls:'fn',w:2.7,code:'ShiftRight'}],
+    [{k:'',fn:'none',cls:'fn',w:3,code:'ControlLeft'}, {k:'',fn:'space',cls:'fn',w:8,code:'Space'}, {k:'',fn:'none',cls:'fn',w:3,code:'ControlRight'}]
+  ];
+
+  const isLaptop = () => matchMedia('(pointer: fine)').matches && innerWidth >= 900;
+  let mode = '', phoneLayer = 'abc', shiftHeld = false, shiftOnce = false;
+  const keyIndex = {}, codeIndex = {}, lapKeys = [];
   function buildKb(layer) {
-    kb.innerHTML = '';
+    if (layer) phoneLayer = layer;
+    mode = isLaptop() ? 'lap' : 'phone';
+    kb.classList.toggle('lap', mode === 'lap');
+    kb.textContent = ''; lapKeys.length = 0;
     for (const k in keyIndex) delete keyIndex[k];
-    LAYERS[layer].forEach(row => {
+    for (const k in codeIndex) delete codeIndex[k];
+    const rows = mode === 'lap' ? LAPTOP : PHONE[phoneLayer];
+    rows.forEach(row => {
       const r = document.createElement('div'); r.className = 'row';
       row.forEach(def => {
         if (typeof def === 'string') def = { k: def, c: def };
         const b = document.createElement('div');
         b.className = 'k ' + (def.cls || '');
-        b.textContent = def.k;
+        if (def.w) b.style.flex = def.w;
+        if (def.en) {
+          const en = document.createElement('span'); en.className = 'en'; en.textContent = def.en.toUpperCase();
+          const main = document.createElement('span');
+          b.append(en, main); def.main = main; lapKeys.push(def);
+        } else b.textContent = def.k;
         if (def.c) keyIndex[def.c] = b;
+        if (def.code) codeIndex[def.code] = b;
         if (def.fn === 'bs') keyIndex['⌫'] = b;
         if (def.fn === 'enter') keyIndex['↵'] = b;
         if (def.fn === 'space') keyIndex[' '] = b;
+        def.el = b;
         bindKey(b, def);
         r.appendChild(b);
       });
       kb.appendChild(r);
     });
+    relabel();
   }
-  let repeatT, repeatI;
+  const shiftOn = () => shiftHeld || shiftOnce;
+  function lapChar(def) { return outOf(shiftOn() ? enShift(def.en) : def.en) }
+  function relabel() {
+    lapKeys.forEach(def => { def.main.textContent = lapChar(def) });
+    ['ShiftLeft', 'ShiftRight'].forEach(c => codeIndex[c] && codeIndex[c].classList.toggle('sh', shiftOn()));
+  }
+  function setShiftHeld(v) { if (shiftHeld !== v) { shiftHeld = v; if (mode === 'lap') relabel() } }
+
+  let repeatT, repeatI, lpT, longPressed = false;
   function stopRepeat() { clearTimeout(repeatT); clearInterval(repeatI) }
   function bindKey(b, def) {
     b.addEventListener('pointerdown', e => {
@@ -440,13 +517,40 @@
       if (def.fn === 'bs') { backspace(); repeatT = setTimeout(() => repeatI = setInterval(backspace, 70), 420); return }
       if (def.fn === 'enter') { newLine(); return }
       if (def.fn === 'space') { typeChar(' '); return }
-      showPop(b, def.k); typeChar(def.c);
+      if (def.fn === 'shift') { shiftOnce = !shiftOnce; relabel(); click(.3, 2000); return }
+      if (def.fn === 'none') return;
+      const label = def.en ? lapChar(def) : def.k;
+      showPop(b, label);
+      longPressed = false; clearTimeout(lpT);
+      if (!def.en && ALTS[def.c]) lpT = setTimeout(() => { longPressed = true; hidePop(); showAlts(b, ALTS[def.c]) }, 380);
     });
-    const up = () => { b.classList.remove('pressed'); stopRepeat(); hidePop() };
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointerleave', up);
-    b.addEventListener('pointercancel', up);
+    b.addEventListener('pointerup', e => {
+      const wasDown = b.classList.contains('pressed');
+      b.classList.remove('pressed'); stopRepeat(); hidePop(); clearTimeout(lpT);
+      if (!wasDown || def.fn || longPressed) return;
+      if (def.en) { typeChar(lapChar(def)); if (shiftOnce) { shiftOnce = false; relabel() } }
+      else typeChar(def.c);
+    });
+    const cancel = () => { b.classList.remove('pressed'); stopRepeat(); hidePop(); clearTimeout(lpT) };
+    b.addEventListener('pointerleave', cancel);
+    b.addEventListener('pointercancel', cancel);
   }
+  const alts = $('alts');
+  function showAlts(b, list) {
+    alts.textContent = '';
+    list.forEach(ch => {
+      const x = document.createElement('button'); x.textContent = ch;
+      x.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); typeChar(ch); hideAlts() });
+      alts.appendChild(x);
+    });
+    alts.classList.add('open');
+    const r = b.getBoundingClientRect(), w = alts.offsetWidth;
+    alts.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+    alts.style.top = (r.top - 74) + 'px';
+  }
+  function hideAlts() { alts.classList.remove('open') }
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.alts')) hideAlts() });
+
   let popT;
   function showPop(b, label) {
     const r = b.getBoundingClientRect();
@@ -457,12 +561,19 @@
     clearTimeout(popT);
   }
   function hidePop() { clearTimeout(popT); popT = setTimeout(() => pop.style.display = 'none', 90) }
-  function flash(ch) {
-    const b = keyIndex[ch]; if (!b || !prefs.kb) return;
-    b.classList.add('pressed');
+  function press(b) { b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 110) }
+  function flashCode(code) { if (prefs.kb && mode === 'lap' && codeIndex[code]) press(codeIndex[code]) }
+  function flash(ch, code) {
+    if (!prefs.kb) return;
+    if (mode === 'lap') { flashCode(code); return }
+    const b = keyIndex[ch]; if (!b) return;
+    press(b);
     if (ch.trim() && ch !== '⌫' && ch !== '↵') { showPop(b, ch); hidePop() }
-    setTimeout(() => b.classList.remove('pressed'), 110);
   }
+  let kbT;
+  const checkMode = () => { clearTimeout(kbT); kbT = setTimeout(() => { if ((isLaptop() ? 'lap' : 'phone') !== mode) { buildKb(); layout(false) } }, 150) };
+  addEventListener('resize', checkMode);
+  matchMedia('(pointer: fine)').addEventListener('change', checkMode);
 
   // ---------- tools ----------
   const toastEl = $('toast'); let toastT;
@@ -480,7 +591,7 @@
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.tools')) closeMenu() });
   const tool = (id, fn, keep) => $(id).addEventListener('click', e => { e.currentTarget.blur(); fn(); if (!keep) closeMenu() });
   tool('bSound', () => { prefs.sound = !prefs.sound; savePrefs(); syncTools(); toast(prefs.sound ? 'الصوت شغال' : 'الصوت مقفول') }, true);
-  tool('bMap', () => { prefs.map = !prefs.map; savePrefs(); syncTools(); toast(prefs.map ? 'كيبورد اللاب: حروف عربي' : 'كيبورد اللاب: زي ما هو') }, true);
+  tool('bMap', () => { prefs.map = !prefs.map; savePrefs(); syncTools(); relabel(); toast(prefs.map ? 'كيبورد اللاب: حروف عربي' : 'كيبورد اللاب: زي ما هو') }, true);
   tool('bKb', () => { prefs.kb = !prefs.kb; savePrefs(); syncTools(); requestAnimationFrame(() => layout(true)) }, true);
   tool('bCopy', async () => {
     try { await navigator.clipboard.writeText(lines.join('\n')); toast('اتنسخ النص') } catch (e) { toast('مقدرتش أنسخ') }
@@ -514,7 +625,7 @@
   }
   function openNote(n) {
     if (!n.lines.length) n.lines = [''];
-    cur = n; lines = n.lines; warned = false;
+    cur = n; lines = n.lines; warned = false; resetScroll();
     renderAll(); layout(true); closeDrawer(); persistLocal();
   }
   function newNote() {
@@ -550,7 +661,7 @@
   if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
   // ---------- init ----------
-  buildKb('abc'); syncTools(); renderAll(); layout(false);
+  buildKb(); syncTools(); renderAll(); layout(false);
   document.fonts && document.fonts.ready.then(() => layout(false));
   window.addEventListener('resize', () => layout(false));
   connect();

@@ -1,4 +1,4 @@
-const V = 'tw-v1';
+const V = 'tw-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)));
@@ -7,9 +7,16 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Serve from cache right away (works offline), refresh the cache in the background.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // The page itself: newest from the network, the cached copy when offline.
+  if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).then(r => {
+      const copy = r.clone(); caches.open(V).then(c => c.put('index.html', copy)); return r;
+    }).catch(() => caches.match('index.html')));
+    return;
+  }
+  // Everything else: cache first, refreshed in the background.
   e.respondWith(caches.open(V).then(async c => {
     const hit = await c.match(e.request, { ignoreSearch: true });
     const net = fetch(e.request).then(r => {
